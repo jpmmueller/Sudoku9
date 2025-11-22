@@ -2,6 +2,8 @@
 // -----------------------------
 // Globale Variablen, p5-Setup/Draw, Eingabe-Logik
 
+let PANEL_SCALE = 1.3; // wird in updateLayout je nach Bildschirmbreite gesetzt
+
 // --- State --------------------------------------------------------------
 
 let board = [
@@ -35,19 +37,18 @@ let originY = 0;
 // Modi
 let showCandidates = true;
 let candidateEditMode = false;
-let highlightDigit = null;
-let highlightMode = true; // steuert, ob Panel zum Highlighten benutzt wird
+let highlightDigit = null; // ausgewählte Zahl im Panel + Kandidaten-Highlight
 
 // Nachricht vom Solver (wird im UI angezeigt)
 let solverMessage = "";
 
-let cnv;  // NEU: Referenz auf das Canvas
+// Referenz auf Canvas (für Touch-Handling)
+let cnv;
 
 // --- p5 Setup / Draw ----------------------------------------------------
 
 function setup() {
-  cnv = createCanvas(windowWidth, windowHeight); // hier merken
-  // cnv ist ein p5-Renderer-Objekt, das echte DOM-Canvas ist cnv.elt in touchstarted(event) in der mousepressed Funktion.
+  cnv = createCanvas(windowWidth, windowHeight);
   textFont('monospace');
   updateLayout();
   noLoop();
@@ -60,18 +61,33 @@ function windowResized() {
   redraw();
 }
 
-// responsive Layout: Gittergröße an Fenster anpassen
+// responsive Layout: Gitter + Panel an Fenster anpassen
 function updateLayout() {
-  // Gitter max. 90% der Breite und max. 60% der Höhe
-  const maxGridWidth = width * 0.9;
-  const maxGridHeight = height * 0.6;
-  const gridSize = Math.min(maxGridWidth, maxGridHeight);
+  const marginSide   = 8;
+  const marginTop    = 100;
+  const marginBottom = 12;
+  const panelGap     = 30;
 
-  cellSize = gridSize / 9;
+  // Panel auf schmalen Bildschirmen größer machen
+  if (width < 700) {
+    PANEL_SCALE = 1.7; // Handy: Panel-Zellen deutlich größer
+  } else {
+    PANEL_SCALE = 1.3; // Desktop: moderat
+  }
 
-  const actualGridSize = cellSize * 9;
-  originX = (width - actualGridSize) / 2;
-  originY = (height - actualGridSize) / 2;
+  // Zellgröße in Breite begrenzen
+  const maxCellSizeByWidth  = (width - 2 * marginSide) / 9;
+
+  // Höhe: 9*cellSize (Gitter) + panelGap + 3*cellSize*PANEL_SCALE (Panel)
+  const availableHeight = height - marginTop - marginBottom;
+  const maxCellSizeByHeight =
+    (availableHeight - panelGap) / (9 + 3 * PANEL_SCALE);
+
+  cellSize = Math.min(maxCellSizeByWidth, maxCellSizeByHeight);
+
+  const gridWidth = cellSize * 9;
+  originX = (width - gridWidth) / 2;
+  originY = marginTop;
 }
 
 function draw() {
@@ -87,7 +103,6 @@ function draw() {
 function syncModeControls() {
   const candBox = document.getElementById('toggleCandidates');
   const editBox = document.getElementById('toggleEditMode');
-  const hlBox   = document.getElementById('toggleHighlight');
 
   if (candBox) {
     candBox.checked = showCandidates;
@@ -106,10 +121,6 @@ function syncModeControls() {
       }
     }
   }
-
-  if (hlBox) {
-    hlBox.checked = highlightMode;
-  }
 }
 
 // Wird von der Checkbox "Kandidaten anzeigen" aufgerufen
@@ -117,6 +128,7 @@ function onToggleCandidates(checkbox) {
   showCandidates = checkbox.checked;
   if (!showCandidates) {
     candidateEditMode = false; // Editmodus aus, wenn keine Kandidaten
+    highlightDigit = null;     // Highlight sinnlos ohne Kandidaten
   }
   solverMessage = "";
   syncModeControls();
@@ -136,33 +148,75 @@ function onToggleEditMode(checkbox) {
   redraw();
 }
 
-// Wird von der Checkbox "Kandidaten hervorheben" aufgerufen
-function onToggleHighlightMode(checkbox) {
-  highlightMode = checkbox.checked;
+// --- Digit-Logik --------------------------------------------------------
+
+// Grid-Tap (Zelle angeklickt/angetippt)
+function handleGridTap(row, col) {
+  selectedRow = row;
+  selectedCol = col;
+
+  // 1) Kandidaten-Editmodus: Kandidat der highlightDigit-Zahl toggeln
+  if (showCandidates &&
+      candidateEditMode &&
+      highlightDigit !== null &&
+      board[row][col] === 0) {
+
+    const value = highlightDigit;
+    if (isValueAllowed(row, col, value)) {
+      hiddenCandidates[row][col][value] =
+        !hiddenCandidates[row][col][value];
+    }
+    solverMessage = "";
+    redraw();
+    return;
+  }
+
+  // 2) Zahl setzen/löschen:
+  //    - eine Panel-Zahl gewählt (highlightDigit)
+  //    - Zelle leer -> Zahl setzen
+  //    - Zelle gleiche Zahl -> Zahl löschen
+  //    - andere Zahl -> nichts
+  if (highlightDigit !== null) {
+    const value = highlightDigit;
+    const current = board[row][col];
+
+    if (current === 0) {
+      // Zelle leer -> Zahl setzen
+      board[row][col] = value;
+      recomputeConflicts();
+      for (let v = 1; v <= 9; v++) {
+        hiddenCandidates[row][col][v] = false;
+      }
+    } else if (current === value) {
+      // gleiche Zahl -> löschen
+      board[row][col] = 0;
+      recomputeConflicts();
+      for (let v = 1; v <= 9; v++) {
+        hiddenCandidates[row][col][v] = false;
+      }
+    } else {
+      // andere Zahl drin -> nichts tun
+    }
+
+    solverMessage = "";
+    redraw();
+    return;
+  }
+
+  // 3) Keine Zahl ausgewählt -> nur Auswahl ändern
   solverMessage = "";
   redraw();
 }
 
-// --- Gemeinsame Digit-Logik ---------------------------------------------
-
-// Diese Funktion behandelt JEDE Eingabe einer Ziffer 1..9
-// egal ob von Tastatur oder aus dem Klick auf das Zahlenpanel.
-function handleDigitInput(value) {
-  // Fall A: Kandidaten bearbeiten (nur wenn Kandidaten sichtbar + Editmodus + Zelle leer)
-  if (showCandidates && candidateEditMode && board[selectedRow][selectedCol] === 0) {
-    if (isValueAllowed(selectedRow, selectedCol, value)) {
-      hiddenCandidates[selectedRow][selectedCol][value] =
-        !hiddenCandidates[selectedRow][selectedCol][value];
-    }
+// Panel-Tap (Zahl im Panel angeklickt/angetippt)
+function handlePanelTap(digit) {
+  if (highlightDigit === digit) {
+    // gleiche Zahl nochmal anklicken -> Auswahl aufheben
+    highlightDigit = null;
   } else {
-    // Fall B: Echte Zahl ins Sudoku schreiben
-    board[selectedRow][selectedCol] = value;
-    recomputeConflicts();
-    for (let v = 1; v <= 9; v++) {
-      hiddenCandidates[selectedRow][selectedCol][v] = false;
-    }
+    // neue Zahl wählen -> Kandidaten highlighten
+    highlightDigit = digit;
   }
-
   solverMessage = "";
   redraw();
 }
@@ -173,49 +227,27 @@ function mousePressed() {
   // 1) Klick/Tap ins Sudoku-Gitter?
   const cell = screenToCell(mouseX, mouseY);
   if (cell) {
-    selectedRow = cell.row;
-    selectedCol = cell.col;
-    solverMessage = "";
-    redraw();
+    handleGridTap(cell.row, cell.col);
     return;
   }
 
   // 2) Klick/Tap ins Zahlenpanel?
   const digit = panelHitTest(mouseX, mouseY);
   if (digit !== null) {
-    // Wenn Highlight-Modus aktiv ist und wir NICHT im Editmodus sind,
-    // dann dient das Panel zum Hervorheben.
-    if (highlightMode && showCandidates && !candidateEditMode) {
-      if (highlightDigit === digit) {
-        highlightDigit = null;
-      } else {
-        highlightDigit = digit;
-      }
-      solverMessage = "";
-      redraw();
-    } else {
-      // Sonst: Panel verhält sich wie Zahleneingabe
-      handleDigitInput(digit);
-    }
+    handlePanelTap(digit);
+    return;
   }
 }
 
+// Touch auf Handy -> als Mausklick behandeln, aber nur fürs Canvas
 function touchStarted(event) {
-  // Nur reagieren, wenn auf das p5-Canvas getippt wurde
   if (event.target === cnv.elt) {
-    mousePressed();  // gleiche Logik wie bei einem Mausklick
-    // Standardverhalten (Scrollen/Zoomen) NUR im Canvas verhindern
-    return false;
+    mousePressed();
+    return false; // Scroll/Zoom im Canvas verhindern
   }
-
-  // Wenn auf etwas anderes getippt wurde (z.B. Checkboxen, Buttons),
-  // dann NICHT eingreifen → Browser darf das normal behandeln.
 }
 
-
-
-
-// --- Eingabe: Tastatur --------------------------------------------------
+// --- Eingabe: Tastatur (Desktop) ----------------------------------------
 
 function keyPressed() {
   // K: Kandidaten anzeigen/verstecken
@@ -223,6 +255,7 @@ function keyPressed() {
     showCandidates = !showCandidates;
     if (!showCandidates) {
       candidateEditMode = false;
+      highlightDigit = null;
     }
     solverMessage = "";
     syncModeControls();
@@ -275,9 +308,16 @@ function keyPressed() {
     return;
   }
 
-  // Ziffern 1..9 -> alles über handleDigitInput
+  // Ziffern 1..9 (Tastatur) – klassisches Verhalten: überschreibt direkt
   if (key >= '1' && key <= '9') {
     const value = int(key);
-    handleDigitInput(value);
+    board[selectedRow][selectedCol] = value;
+    recomputeConflicts();
+    for (let v = 1; v <= 9; v++) {
+      hiddenCandidates[selectedRow][selectedCol][v] = false;
+    }
+    solverMessage = "";
+    highlightDigit = value; // Tastatur-Eingabe wählt Zahl im Panel
+    redraw();
   }
 }

@@ -49,7 +49,7 @@ function drawSelection() {
   rect(x, y, cellSize, cellSize);
 }
 
-// Kandidaten in Reihenfolge 1 oben links .. 9 unten rechts
+// Kandidaten (1 oben links .. 9 unten rechts) mit Highlight-Hintergrund
 function drawCandidates(row, col) {
   const candidates = getCandidates(row, col);
   if (candidates.length === 0) return;
@@ -68,7 +68,17 @@ function drawCandidates(row, col) {
     const cy = y + (gridRow + 0.5) * (cellSize / 3);
 
     if (highlightDigit === v) {
-      fill(0, 150, 255);
+      // Hintergrund-Rechteck
+      push();
+      rectMode(CENTER);
+      noStroke();
+      fill(0, 80, 160, 180);
+      const boxW = (cellSize / 3) * 0.9;
+      const boxH = (cellSize / 3) * 0.9;
+      rect(cx, cy, boxW, boxH, 3);
+      pop();
+
+      fill(255);
       textSize(cellSize * 0.24);
     } else {
       fill(220);
@@ -82,19 +92,20 @@ function drawCandidates(row, col) {
 
 // Panel mit 1..9 (3x3-Block) + Statusanzeige
 function drawNumberPanel() {
+  const panelCell = cellSize * PANEL_SCALE;
   const panelX = originX;
   const panelY = originY + 9 * cellSize + 30;
 
   textAlign(CENTER, CENTER);
-  textSize(cellSize * 0.4);
+  textSize(panelCell * 0.4);
 
   for (let v = 1; v <= 9; v++) {
     const idx = v - 1;
     const gridRow = 2 - Math.floor(idx / 3); // 0..2 (oben->unten)
     const gridCol = idx % 3;                 // 0..2 (links->rechts)
 
-    const x = panelX + gridCol * cellSize;
-    const y = panelY + gridRow * cellSize;
+    const x = panelX + gridCol * panelCell;
+    const y = panelY + gridRow * panelCell;
 
     // Hintergrundfarbe des Panels
     if (candidateEditMode) {
@@ -115,7 +126,7 @@ function drawNumberPanel() {
 
     stroke(0);
     strokeWeight(1);
-    rect(x, y, cellSize, cellSize);
+    rect(x, y, panelCell, panelCell);
 
     // Textfarbe
     if (candidateEditMode) {
@@ -125,7 +136,7 @@ function drawNumberPanel() {
     }
 
     noStroke();
-    text(v, x + cellSize / 2, y + cellSize / 2);
+    text(v, x + panelCell / 2, y + panelCell / 2);
   }
 
   // Status oben
@@ -145,7 +156,7 @@ function drawNumberPanel() {
   if (solverMessage && solverMessage.length > 0) {
     textAlign(LEFT, TOP);
     textSize(14);
-    text(solverMessage, panelX + cellSize * 3 + 20, panelY);
+    text(solverMessage, panelX + panelCell * 3 + 20, panelY);
   }
 }
 
@@ -171,16 +182,17 @@ function cellToScreen(row, col) {
 
 // Klick ins Zahlenpanel (3x3)
 function panelHitTest(px, py) {
+  const panelCell = cellSize * PANEL_SCALE;
   const panelX = originX;
   const panelY = originY + 9 * cellSize + 30;
-  const panelWidth = cellSize * 3;
-  const panelHeight = cellSize * 3;
+  const panelWidth = panelCell * 3;
+  const panelHeight = panelCell * 3;
 
   if (px < panelX || px > panelX + panelWidth) return null;
   if (py < panelY || py > panelY + panelHeight) return null;
 
-  const col = Math.floor((px - panelX) / cellSize); // 0..2
-  const row = Math.floor((py - panelY) / cellSize); // 0..2
+  const col = Math.floor((px - panelX) / panelCell); // 0..2
+  const row = Math.floor((py - panelY) / panelCell); // 0..2
 
   if (col < 0 || col > 2 || row < 0 || row > 2) return null;
 

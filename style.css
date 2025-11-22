@@ -23,6 +23,7 @@ canvas {
   left: 50%;
   transform: translateX(-50%);
   display: flex;
+  flex-wrap: nowrap;          /* immer einzeilig */
   gap: 20px;
   align-items: center;
 
@@ -64,7 +65,7 @@ canvas {
   width: 16px;
   height: 16px;
   cursor: pointer;
-  accent-color: #19b4ff; /* moderne Farbgebung (Chrome/Edge/Safari) */
+  accent-color: #19b4ff; /* moderne Farbgebung */
 }
 
 .toggle-label {
@@ -110,14 +111,26 @@ canvas {
 
 @media (max-width: 600px) {
   #controls {
-    top: 8px;
-    padding: 8px 12px;
-    flex-direction: column;
+    top: 6px;
+    padding: 6px 10px;
     gap: 10px;
+    font-size: 0.8rem;
+  }
+
+  .toggle-group {
+    gap: 8px;
+  }
+
+  .toggle-label {
+    font-size: 0.8rem;
+  }
+
+  .btn {
+    padding: 4px 10px;
+    font-size: 0.8rem;
   }
 
   .button-group {
-    width: 100%;
-    justify-content: center;
+    justify-content: flex-end;
   }
 }
